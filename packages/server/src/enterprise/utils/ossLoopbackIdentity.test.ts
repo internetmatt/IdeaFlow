@@ -32,7 +32,7 @@ jest.mock('../../utils/getRunningExpressApp', () => ({
     }))
 }))
 
-import { isLoopbackAddress, isLoopbackRequest, resolveOssLoopbackUser } from './ossLoopbackIdentity'
+import { isLoopbackAddress, isLoopbackRequest, resolveListenHost, resolveOssLoopbackUser } from './ossLoopbackIdentity'
 
 const workspace = {
     id: 'ws-1',
@@ -87,14 +87,42 @@ describe('ossLoopbackIdentity', () => {
     })
 
     describe('isLoopbackRequest', () => {
-        it('uses the TCP peer, not the x-request-from header', () => {
-            expect(isLoopbackRequest({ ip: '127.0.0.1' })).toBe(true)
-            expect(isLoopbackRequest({ ip: '192.168.1.20', socket: { remoteAddress: '10.0.0.8' } })).toBe(false)
+        it('uses the TCP peer', () => {
+            expect(isLoopbackRequest({ socket: { remoteAddress: '127.0.0.1' } })).toBe(true)
+            expect(isLoopbackRequest({ socket: { remoteAddress: '::ffff:127.0.0.1' } })).toBe(true)
+            expect(isLoopbackRequest({ socket: { remoteAddress: '10.0.0.8' } })).toBe(false)
+        })
+
+        it('ignores req.ip, which trust proxy reads from X-Forwarded-For', () => {
+            const spoofed = { ip: '127.0.0.1', socket: { remoteAddress: '203.0.113.9' }, headers: { 'x-forwarded-for': '127.0.0.1' } }
+            expect(isLoopbackRequest(spoofed)).toBe(false)
+        })
+
+        it('refuses loopback peers that came through a proxy', () => {
+            for (const header of ['x-forwarded-for', 'forwarded', 'x-real-ip']) {
+                expect(isLoopbackRequest({ socket: { remoteAddress: '127.0.0.1' }, headers: { [header]: '203.0.113.9' } })).toBe(false)
+            }
         })
 
         it('trusts FLOWISE_DESKTOP_EMBEDDED even when the peer is not loopback', () => {
             process.env.FLOWISE_DESKTOP_EMBEDDED = 'true'
-            expect(isLoopbackRequest({ ip: '10.0.0.8' })).toBe(true)
+            expect(isLoopbackRequest({ socket: { remoteAddress: '10.0.0.8' } })).toBe(true)
+        })
+    })
+
+    describe('resolveListenHost', () => {
+        it('keeps HOST as given when not embedded', () => {
+            expect(resolveListenHost({})).toBeUndefined()
+            expect(resolveListenHost({ HOST: '0.0.0.0' })).toBe('0.0.0.0')
+        })
+
+        it('binds embedded servers to loopback', () => {
+            expect(resolveListenHost({ FLOWISE_DESKTOP_EMBEDDED: 'true' })).toBe('127.0.0.1')
+            expect(resolveListenHost({ FLOWISE_DESKTOP_EMBEDDED: 'true', HOST: '::1' })).toBe('::1')
+        })
+
+        it('refuses to start an embedded server on a public interface', () => {
+            expect(() => resolveListenHost({ FLOWISE_DESKTOP_EMBEDDED: 'true', HOST: '0.0.0.0' })).toThrow(/loopback HOST/)
         })
     })
 
@@ -119,7 +147,13 @@ describe('ossLoopbackIdentity', () => {
         })
 
         it('returns null when the peer is not loopback', async () => {
-            await expect(resolveOssLoopbackUser({ ip: '10.0.0.8' } as Request)).resolves.toBeNull()
+            await expect(resolveOssLoopbackUser({ ip: '10.0.0.8', socket: { remoteAddress: '10.0.0.8' } } as Request)).resolves.toBeNull()
+            expect(mockWorkspaceFindOne).not.toHaveBeenCalled()
+        })
+
+        it('returns null for a remote caller spoofing X-Forwarded-For: 127.0.0.1', async () => {
+            const spoofed = { ip: '127.0.0.1', socket: { remoteAddress: '203.0.113.9' }, headers: { 'x-forwarded-for': '127.0.0.1' } }
+            await expect(resolveOssLoopbackUser(spoofed as unknown as Request)).resolves.toBeNull()
             expect(mockWorkspaceFindOne).not.toHaveBeenCalled()
         })
 
