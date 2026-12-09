@@ -63,12 +63,15 @@ jobs:
                   echo "Server did not answer within 120s"
                   cat "$RUNNER_TEMP/server.log"
                   exit 1
+            # Electron ships inside Cypress, so the run does not depend on the
+            # runner's Chrome. Cypress 13.13 crashes on the ubuntu-26.04 image's
+            # Chrome 158 ("* is not a valid URL") before running any test.
             - name: Cypress test
               uses: cypress-io/github-action@v7.1.5
               with:
                   install: false
                   working-directory: packages/server
-                  browser: chrome
+                  browser: electron
             - name: Show server log
               if: failure()
               run: cat "$RUNNER_TEMP/server.log" || true
