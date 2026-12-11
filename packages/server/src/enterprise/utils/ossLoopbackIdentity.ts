@@ -22,9 +22,41 @@ export function isLoopbackAddress(address: string | undefined): boolean {
     return host === '127.0.0.1' || host === '::1' || host === 'localhost' || host === '0:0:0:0:0:0:0:1'
 }
 
-export function isLoopbackRequest(req: Pick<Request, 'ip'> & { socket?: { remoteAddress?: string } }): boolean {
+type LoopbackCandidate = {
+    socket?: { remoteAddress?: string }
+    headers?: Record<string, string | string[] | undefined>
+}
+
+/** Headers a reverse proxy adds. A request that carries one did not come straight from a local process. */
+const PROXY_HEADERS = ['x-forwarded-for', 'forwarded', 'x-real-ip']
+
+/**
+ * True only for a direct TCP connection from this machine.
+ *
+ * Never read `req.ip`: with `trust proxy` enabled (the default) Express takes it
+ * from the client-supplied X-Forwarded-For header, so any remote caller could
+ * claim to be 127.0.0.1. A request that passed through a proxy is refused too,
+ * because a proxy on this host makes every outside request look loopback.
+ */
+export function isLoopbackRequest(req: LoopbackCandidate): boolean {
     if (process.env.FLOWISE_DESKTOP_EMBEDDED === 'true') return true
-    return isLoopbackAddress(req.ip) || isLoopbackAddress(req.socket?.remoteAddress)
+    if (PROXY_HEADERS.some((name) => req.headers?.[name] !== undefined)) return false
+    return isLoopbackAddress(req.socket?.remoteAddress)
+}
+
+/**
+ * FLOWISE_DESKTOP_EMBEDDED treats every caller as the local owner, so the server
+ * must not be reachable from other machines. Returns the host to listen on, or
+ * throws when HOST names a non-loopback interface.
+ */
+export function resolveListenHost(env: NodeJS.ProcessEnv = process.env): string | undefined {
+    const host = env.HOST?.trim() || undefined
+    if (env.FLOWISE_DESKTOP_EMBEDDED !== 'true') return host
+    if (!host) return '127.0.0.1'
+    if (!isLoopbackAddress(host)) {
+        throw new Error(`FLOWISE_DESKTOP_EMBEDDED=true requires a loopback HOST, got "${host}"`)
+    }
+    return host
 }
 
 function parseRolePermissions(raw: string | undefined): string[] {
