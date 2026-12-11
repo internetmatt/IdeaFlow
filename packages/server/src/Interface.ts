@@ -350,6 +350,8 @@ export interface IAgentflowExecutedData {
     data: INodeExecutionData
     previousNodeIds: string[]
     status?: ExecutionState
+    /** Execution graph revision this node ran under. See utils/agentflowRevision.ts. */
+    graphRevision?: string
 }
 
 export interface IMessage {

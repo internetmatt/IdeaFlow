@@ -45,6 +45,17 @@ Native `credential`, `credentialId` and nested `FLOWISE_CREDENTIAL_ID` reference
 
 The regression mutates the original graph, binding, reloaded bundle and caller input after preparation and verifies that the invocation bytes and revision stay unchanged. A later export gets a different revision. This proves in-process snapshot isolation, not isolation of an actual active native run. A future adapter must persist and dispatch this snapshot, preserve its package digest and graph revision across restarts/approval resumes, and never reload a mutable graph by ID while executing it.
 
+## Native run revisions and executor preflight
+
+The native agentflow engine (`packages/server/src/utils/buildAgentflow.ts`) now enforces two of the invariants above on every run, not only on exported packages:
+
+- **Missing executors fail before dispatch.** `executeAgentFlow` checks every node type against the registered component nodes before an execution record is created or any node runs. Previously an unknown node type failed with a `TypeError` partway through the run, after earlier nodes had executed and an execution record existed.
+- **A paused run cannot pick up a draft edit.** A run reads its graph once at start, so edits saved while it is running do not reach it. A run paused for human input, however, was resumed from whatever graph was saved at resume time. Each executed node now records the run's execution graph revision (`graphRevision`), and a resume is refused with HTTP 409 when the saved graph's revision differs. Executions recorded before this change carry no revision and still resume.
+
+The execution graph revision (`computeAgentflowRevision` in `packages/server/src/utils/agentflowRevision.ts`) is `sha256:` over canonical JSON of node ids, types, parent nodes and node data, plus edge endpoints, handles and the human-input flag. Canvas position, selection, size, edge colours, viewport, array order and sticky notes are excluded, so tidying the canvas does not block a paused run. It is deliberately narrower than the export graph revision above, which covers the complete native JSON.
+
+Still open for ADR 001: the engine runs saved flows by ID, not exported packages, so dispatching a verified `pinSkillInvocation` snapshot through a native adapter, and a live run against an authorized tenant, remain pending.
+
 ## Acceptance gates
 
 Offline checks cover the real marketplace graph export/reload, payload/handle/credential-reference preservation, input/output validation, strict invalid schemas, tampering, unknown/unavailable executors and undeclared/unauthorized capabilities. `pnpm test:graph-skills` is also part of Node CI. Ajv 8.20.0 is declared directly for these repository tools; the existing lockfile already contains that version and its dependency closure.
