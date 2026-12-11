@@ -45,15 +45,36 @@ jobs:
               with:
                   working-directory: ./
                   runTests: false
+            # Start the server in its own step. The Cypress action's built-in
+            # wait-on ping gives up at once on the ubuntu-26.04 runner
+            # ("Socket closed before the connection was established") instead
+            # of retrying while the server boots.
+            - name: Start server for Cypress
+              working-directory: packages/server
+              run: |
+                  nohup pnpm start > "$RUNNER_TEMP/server.log" 2>&1 &
+                  for i in $(seq 1 120); do
+                      if curl -sf http://127.0.0.1:3000/api/v1/ping > /dev/null; then
+                          echo "Server ready after ${i}s"
+                          exit 0
+                      fi
+                      sleep 1
+                  done
+                  echo "Server did not answer within 120s"
+                  cat "$RUNNER_TEMP/server.log"
+                  exit 1
+            # Electron ships inside Cypress, so the run does not depend on the
+            # runner's Chrome. Cypress 13.13 crashes on the ubuntu-26.04 image's
+            # Chrome 158 ("* is not a valid URL") before running any test.
             - name: Cypress test
               uses: cypress-io/github-action@v7.1.5
               with:
                   install: false
                   working-directory: packages/server
-                  start: pnpm start
-                  wait-on: 'http://localhost:3000'
-                  wait-on-timeout: 120
-                  browser: chrome
+                  browser: electron
+            - name: Show server log
+              if: failure()
+              run: cat "$RUNNER_TEMP/server.log" || true
             - name: Upload browser test evidence
               if: always()
               uses: actions/upload-artifact@v4
