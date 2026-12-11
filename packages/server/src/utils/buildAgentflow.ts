@@ -62,6 +62,7 @@ import { getWorkspaceSearchOptions } from '../enterprise/utils/ControllerService
 import { UsageCacheManager } from '../UsageCacheManager'
 import { generateTTSForResponseStream, shouldAutoPlayTTS } from './buildChatflow'
 import { InternalFlowiseError } from '../errors/internalFlowiseError'
+import { assertExecutorsAvailable, assertResumeMatchesRevision, computeAgentflowRevision, stampGraphRevision } from './agentflowRevision'
 import { StatusCodes } from 'http-status-codes'
 
 interface IWaitingNode {
@@ -1592,6 +1593,10 @@ export const executeAgentFlow = async ({
     const parsedFlowData: IReactFlowObject = JSON.parse(flowData)
     const nodes = (parsedFlowData.nodes || []).filter((node) => node.data.name !== 'stickyNoteAgentflow')
     const edges = parsedFlowData.edges
+    // Reject unknown node types before an execution record exists or any node runs.
+    assertExecutorsAvailable(nodes, componentNodes)
+    // The graph above is this run's snapshot. Record its revision so a later resume can detect edits.
+    const graphRevision = computeAgentflowRevision(parsedFlowData)
     const { graph, nodeDependencies } = constructGraphs(nodes, edges)
     const { graph: reversedGraph } = constructGraphs(nodes, edges, { isReversed: true })
     const startNode = nodes.find((node) => node.data.name === 'startAgentflow')
@@ -1778,6 +1783,7 @@ export const executeAgentFlow = async ({
         }
 
         let executionData = JSON.parse(previousExecution.executionData) as IAgentflowExecutedData[]
+        assertResumeMatchesRevision(executionData, graphRevision, previousExecution.id)
         let shouldUpdateExecution = false
 
         // Handle different execution states
@@ -2193,7 +2199,7 @@ export const executeAgentFlow = async ({
                 sseStreamer?.streamAgentFlowExecutedDataEvent(chatId, agentFlowExecutedData)
 
                 await updateExecution(appDataSource, newExecution.id, workspaceId, {
-                    executionData: JSON.stringify(agentFlowExecutedData),
+                    executionData: JSON.stringify(stampGraphRevision(agentFlowExecutedData, graphRevision)),
                     state: errorStatus
                 })
 
@@ -2228,7 +2234,7 @@ export const executeAgentFlow = async ({
     // Only update execution record if this is not a recursive call
     if (!isRecursive) {
         await updateExecution(appDataSource, newExecution.id, workspaceId, {
-            executionData: JSON.stringify(agentFlowExecutedData),
+            executionData: JSON.stringify(stampGraphRevision(agentFlowExecutedData, graphRevision)),
             state: status
         })
 
