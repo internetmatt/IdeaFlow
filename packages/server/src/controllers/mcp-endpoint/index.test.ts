@@ -9,12 +9,20 @@ import { Request, Response, NextFunction } from 'express'
 // --- Mock setup ---
 const mockHandleMcpRequest = jest.fn()
 const mockHandleMcpDeleteRequest = jest.fn()
+const mockHandleUnifiedMcpRequest = jest.fn()
 
 jest.mock('../../services/mcp-endpoint', () => ({
     __esModule: true,
     default: {
         handleMcpRequest: (...args: any[]) => mockHandleMcpRequest(...args),
         handleMcpDeleteRequest: (...args: any[]) => mockHandleMcpDeleteRequest(...args)
+    }
+}))
+
+jest.mock('../../services/mcp-endpoint/ideaflow-mcp', () => ({
+    __esModule: true,
+    default: {
+        handleUnifiedMcpRequest: (...args: any[]) => mockHandleUnifiedMcpRequest(...args)
     }
 }))
 
@@ -134,6 +142,19 @@ describe('MCP Endpoint Controller', () => {
             await mcpEndpointController.handlePost(req, res, next)
 
             expect(mockHandleMcpRequest).toHaveBeenCalledWith('flow-123', 'my-secret-token', req, res)
+        })
+
+        it('routes unified POST /api/v1/mcp (no chatflowId) to ideaflowMcpService', async () => {
+            const req = mockReq({ params: {} })
+            const res = mockRes()
+            res.locals.token = 'unified-token'
+            const next = mockNext()
+            mockHandleUnifiedMcpRequest.mockResolvedValue(undefined)
+
+            await mcpEndpointController.handlePost(req, res, next)
+
+            expect(mockHandleUnifiedMcpRequest).toHaveBeenCalledWith('unified-token', req, res)
+            expect(mockHandleMcpRequest).not.toHaveBeenCalled()
         })
 
         it('calls next(error) on unexpected errors', async () => {

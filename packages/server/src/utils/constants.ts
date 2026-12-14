@@ -57,6 +57,8 @@ export const WHITELIST_URLS = [
     GithubSSO.CALLBACK_URI
 ]
 
+export { isWhitelistedApiPath } from './apiWhitelist'
+
 export const API_KEY_BLACKLIST_URLS = [
     '/api/v1/nvidia-nim',
     '/api/v1/account/delete',
