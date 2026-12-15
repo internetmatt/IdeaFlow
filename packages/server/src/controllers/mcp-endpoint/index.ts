@@ -1,5 +1,6 @@
 import { NextFunction, Request, Response } from 'express'
 import mcpEndpointService from '../../services/mcp-endpoint'
+import ideaflowMcpService from '../../services/mcp-endpoint/ideaflow-mcp'
 import { RateLimiterManager } from '../../utils/rateLimit'
 import logger from '../../utils/logger'
 
@@ -51,6 +52,12 @@ const handlePost = async (req: Request, res: Response, next: NextFunction) => {
         const { chatflowId } = req.params
         const token = res.locals.token as string
 
+        if (!chatflowId) {
+            logger.debug('[MCP] POST request for unified IdeaFlow 2.0 MCP front door')
+            await ideaflowMcpService.handleUnifiedMcpRequest(token, req, res)
+            return
+        }
+
         logger.debug(`[MCP] POST request for chatflow: ${chatflowId}`)
         await mcpEndpointService.handleMcpRequest(chatflowId, token, req, res)
     } catch (error) {
@@ -59,12 +66,12 @@ const handlePost = async (req: Request, res: Response, next: NextFunction) => {
 }
 
 /**
- * Handle DELETE /api/v1/mcp/:chatflowId — Session termination
+ * Handle DELETE /api/v1/mcp and DELETE /api/v1/mcp/:chatflowId — Session termination
  */
 const handleDelete = async (req: Request, res: Response, next: NextFunction) => {
     try {
         const { chatflowId } = req.params
-        await mcpEndpointService.handleMcpDeleteRequest(chatflowId, req, res)
+        await mcpEndpointService.handleMcpDeleteRequest(chatflowId || '', req, res)
     } catch (error) {
         next(error)
     }

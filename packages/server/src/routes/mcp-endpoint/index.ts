@@ -26,8 +26,13 @@ const mcpCorsOptions: cors.CorsOptions = {
     maxAge: 86400
 }
 router.use(cors(mcpCorsOptions))
-// Handle preflight for all MCP routes
+// Handle preflight for unified IdeaFlow 2.0 MCP front door and per-flow MCP routes
+router.options('/', cors(mcpCorsOptions))
 router.options('/:chatflowId', cors(mcpCorsOptions))
+
+// Unified IdeaFlow 2.0 MCP front door (2026-11-27 spec D15: flows, schedules, and diagrams)
+router.post('/', mcpEndpointController.getRateLimiterMiddleware, mcpEndpointController.authenticateToken, mcpEndpointController.handlePost)
+router.delete('/', mcpEndpointController.handleDelete)
 
 // MCP Streamable HTTP protocol routes (protocol version 2025-03-26)
 // Auth: token must be provided via Authorization: Bearer <token> header
