@@ -13,7 +13,8 @@ import { getRunningExpressApp } from '../../utils/getRunningExpressApp'
 import { utilBuildChatflow } from '../../utils/buildChatflow'
 import { createMockRequest } from '../../utils/mockRequest'
 import logger from '../../utils/logger'
-import scheduleService, { validateCronExpression } from '../schedule'
+import { validateCronExpression } from '../schedule'
+import { findAgentflowStartNode, syncAgentflowSchedule } from '../schedule/agentflowScheduleSync'
 import { ScheduleBeat } from '../../schedule/ScheduleBeat'
 
 const FLOW_TYPES = ['CHATFLOW', 'AGENTFLOW', 'MULTIAGENT', 'ASSISTANT'] as const
@@ -36,7 +37,8 @@ const STARTER_AGENTFLOW_GRAPH = {
                 label: 'Start',
                 name: 'startAgentflow',
                 type: 'Start',
-                inputs: {}
+                // A Start node with no input type cannot run: executeAgentFlow rejects it.
+                inputs: { startInputType: 'chatInput' }
             }
         }
     ],
@@ -200,6 +202,35 @@ async function resolveDefaultWorkspaceUuid(
         throw new Error('No UUID Workspace exists in IdeaFlow database; supply a valid workspaceId UUID')
     }
     return undefined
+}
+
+/**
+ * After a schedule is deleted, a Start node still set to schedule input would bring the schedule
+ * back on the next save of the flow. Put it back to chat input so the deletion holds.
+ */
+async function returnStartNodeToChatInput(flowId: string): Promise<void> {
+    const flowRepo = getRunningExpressApp().AppDataSource.getRepository(ChatFlow)
+    const flow = await flowRepo.findOne({ where: { id: flowId } })
+    if (!flow || flow.type !== EnumChatflowType.AGENTFLOW) return
+    const graph = safeParseJson(flow.flowData) as { nodes?: unknown } | null
+    const startNode = graph && typeof graph === 'object' ? findAgentflowStartNode(graph) : undefined
+    const inputs = startNode?.data?.inputs
+    if (!inputs || inputs.startInputType !== 'scheduleInput') return
+    inputs.startInputType = 'chatInput'
+    flow.flowData = JSON.stringify(graph)
+    await flowRepo.save(flow)
+}
+
+/**
+ * Builds Start node form fields (scheduleFormInputTypes) from a defaults object: one field per key,
+ * typed by the default's value. Anything that is not a number or boolean is a string field.
+ */
+export function formFieldsFromDefaults(serializedDefaults: string): { type: string; label: string; name: string }[] {
+    const defaults = JSON.parse(serializedDefaults) as Record<string, unknown>
+    return Object.keys(defaults).map((key) => {
+        const valueType = typeof defaults[key]
+        return { type: valueType === 'number' || valueType === 'boolean' ? valueType : 'string', label: key, name: key }
+    })
 }
 
 export function serializeScheduleRecord(row: Partial<ScheduleRecord> & { id: string; targetId: string }) {
@@ -385,6 +416,11 @@ export function registerIdeaFlowUnifiedTools(mcpServer: McpServer, req: Request)
                 if (args.flowData !== undefined) existing.flowData = normalizeJsonDocument(args.flowData, EMPTY_CHATFLOW_GRAPH)
                 if (args.deployed !== undefined) existing.deployed = args.deployed
                 const saved = await repo.save(existing)
+                if (saved.type === EnumChatflowType.AGENTFLOW && args.flowData !== undefined) {
+                    // The graph owns the schedule: a changed Start node must update or remove it.
+                    const scheduleWorkspaceId = await resolveDefaultWorkspaceUuid(undefined, saved.workspaceId, true)
+                    await syncAgentflowSchedule(saved, scheduleWorkspaceId!)
+                }
                 return jsonText({
                     id: saved.id,
                     name: saved.name,
@@ -423,7 +459,7 @@ export function registerIdeaFlowUnifiedTools(mcpServer: McpServer, req: Request)
 
     mcpServer.tool(
         'schedule_flow',
-        'Create or update a cron schedule for an IdeaFlow agentflow.',
+        "Create or update a cron schedule for an IdeaFlow agentflow. This sets the flow's Start node to schedule input, so the flow then runs on the schedule and no longer from chat.",
         {
             flowId: z.string().describe('UUID of the target agentflow'),
             cronExpression: z.string().min(1),
@@ -457,19 +493,45 @@ export function registerIdeaFlowUnifiedTools(mcpServer: McpServer, req: Request)
                     : args.defaultInput && args.defaultInput.trim()
                     ? 'text'
                     : 'none'
-                const saved = await scheduleService.createOrUpdateSchedule({
-                    triggerType: ScheduleTriggerType.AGENTFLOW,
-                    targetId: args.flowId,
-                    cronExpression: args.cronExpression,
-                    timezone,
-                    enabled: args.enabled ?? true,
+
+                // The schedule is written into the Start node first. A schedule that exists only as a
+                // ScheduleRecord is deleted by the next save of the flow in the editor.
+                const graph = safeParseJson(flow.flowData) as { nodes?: unknown } | null
+                const startNode = graph && typeof graph === 'object' ? findAgentflowStartNode(graph) : undefined
+                if (!startNode?.data) {
+                    return errorText(`Flow ${args.flowId} has no Start node to schedule`)
+                }
+                const existingInputs = startNode.data.inputs ?? {}
+                const existingFormFields = existingInputs.scheduleFormInputTypes
+                const hasFormFields = Array.isArray(existingFormFields) && existingFormFields.length > 0
+                startNode.data.inputs = {
+                    ...existingInputs,
+                    startInputType: 'scheduleInput',
+                    scheduleType: 'cronExpression',
+                    scheduleCronExpression: args.cronExpression,
+                    scheduleTimezone: timezone,
                     scheduleInputMode,
-                    defaultInput: args.defaultInput,
-                    defaultForm: serializedForm,
-                    workspaceId: workspaceId!
-                })
-                await ScheduleBeat.getInstance().onScheduleChanged(saved.id, 'upsert')
+                    scheduleDefaultInput: scheduleInputMode === 'text' ? args.defaultInput : '',
+                    ...(serializedForm ? { scheduleFormDefaults: serializedForm } : {}),
+                    // A form schedule can only be enabled when the Start node declares its fields.
+                    // When the flow declares none, declare one per key of the defaults.
+                    ...(serializedForm && !hasFormFields ? { scheduleFormInputTypes: formFieldsFromDefaults(serializedForm) } : {})
+                }
+                flow.flowData = JSON.stringify(graph)
+                const savedFlow = await flowRepo.save(flow)
+
+                const requestedEnabled = args.enabled ?? true
+                const saved = await syncAgentflowSchedule(savedFlow, workspaceId!, { enabled: requestedEnabled })
+                if (!saved) return errorText(`schedule_flow failed: no schedule was written for flow ${args.flowId}`)
                 const serialized = serializeScheduleRecord(saved)
+                if (requestedEnabled && !saved.enabled) {
+                    return jsonText({
+                        ...serialized,
+                        schedule: serialized,
+                        warning:
+                            'The schedule was saved but left disabled: the Start node is not ready to run on a schedule (check the cron expression, any end date on the Start node, and that form or text input is not empty).'
+                    })
+                }
                 return jsonText({ ...serialized, schedule: serialized })
             } catch (error) {
                 return errorText(`schedule_flow failed: ${getErrorMessage(error)}`)
@@ -479,7 +541,7 @@ export function registerIdeaFlowUnifiedTools(mcpServer: McpServer, req: Request)
 
     mcpServer.tool(
         'delete_schedule',
-        'Delete a cron schedule in IdeaFlow by schedule id or target flowId.',
+        "Delete a cron schedule in IdeaFlow by schedule id or target flowId. The flow's Start node goes back to chat input.",
         {
             id: z.string().optional().describe('UUID of the ScheduleRecord'),
             flowId: z.string().optional().describe('UUID of the target agentflow'),
@@ -513,11 +575,15 @@ export function registerIdeaFlowUnifiedTools(mcpServer: McpServer, req: Request)
                         deleted: false
                     })
                 }
+                // TypeORM's remove() clears the primary key on the entity, so keep the ids first.
+                const scheduleId = existing.id
+                const targetId = existing.targetId
                 await repo.remove(existing)
-                await ScheduleBeat.getInstance().onScheduleChanged(existing.id, 'delete')
+                await ScheduleBeat.getInstance().onScheduleChanged(scheduleId, 'delete')
+                await returnStartNodeToChatInput(targetId)
                 return jsonText({
-                    id: existing.id,
-                    flowId: existing.targetId,
+                    id: scheduleId,
+                    flowId: targetId,
                     deleted: true
                 })
             } catch (error) {
