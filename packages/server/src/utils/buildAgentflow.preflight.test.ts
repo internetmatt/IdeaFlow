@@ -1,20 +1,20 @@
 import { readFileSync } from 'fs'
 import path from 'path'
 // The engine module pulls in every node package; only the preflight path is exercised here.
-jest.mock(
-    'flowise-components',
-    () => {
-        // Every export is a callable stub so module-level setup code can load without node packages.
-        const stub: any = new Proxy(function () {}, {
-            get: (_target, property) => (property === '__esModule' ? true : property === 'then' ? undefined : stub),
-            apply: () => stub,
-            construct: () => stub
-        })
-        return stub
-    },
-    { virtual: true }
-)
+// The mock must not be `virtual`: flowise-components resolves in CI, and a virtual mock of a module that
+// resolves is registered under a different path and never used.
+jest.mock('flowise-components', () => {
+    // Every export is a callable stub so module-level setup code can load without node packages.
+    const stub: any = new Proxy(function () {}, {
+        get: (_target, property) => (property === '__esModule' ? true : property === 'then' ? undefined : stub),
+        apply: () => stub,
+        construct: () => stub
+    })
+    return stub
+})
 jest.mock('./buildChatflow', () => ({}))
+// addChatMesage imports the running server (src/index.ts) and with it every route and node package.
+jest.mock('./addChatMesage', () => ({ utilAddChatMessage: jest.fn() }))
 jest.mock('./logger', () => ({ __esModule: true, default: { debug: jest.fn(), info: jest.fn(), warn: jest.fn(), error: jest.fn() } }))
 
 import { executeAgentFlow } from './buildAgentflow'
