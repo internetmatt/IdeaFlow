@@ -221,6 +221,18 @@ async function returnStartNodeToChatInput(flowId: string): Promise<void> {
     await flowRepo.save(flow)
 }
 
+/**
+ * Builds Start node form fields (scheduleFormInputTypes) from a defaults object: one field per key,
+ * typed by the default's value. Anything that is not a number or boolean is a string field.
+ */
+export function formFieldsFromDefaults(serializedDefaults: string): { type: string; label: string; name: string }[] {
+    const defaults = JSON.parse(serializedDefaults) as Record<string, unknown>
+    return Object.keys(defaults).map((key) => {
+        const valueType = typeof defaults[key]
+        return { type: valueType === 'number' || valueType === 'boolean' ? valueType : 'string', label: key, name: key }
+    })
+}
+
 export function serializeScheduleRecord(row: Partial<ScheduleRecord> & { id: string; targetId: string }) {
     return {
         id: row.id,
@@ -489,15 +501,21 @@ export function registerIdeaFlowUnifiedTools(mcpServer: McpServer, req: Request)
                 if (!startNode?.data) {
                     return errorText(`Flow ${args.flowId} has no Start node to schedule`)
                 }
+                const existingInputs = startNode.data.inputs ?? {}
+                const existingFormFields = existingInputs.scheduleFormInputTypes
+                const hasFormFields = Array.isArray(existingFormFields) && existingFormFields.length > 0
                 startNode.data.inputs = {
-                    ...(startNode.data.inputs ?? {}),
+                    ...existingInputs,
                     startInputType: 'scheduleInput',
                     scheduleType: 'cronExpression',
                     scheduleCronExpression: args.cronExpression,
                     scheduleTimezone: timezone,
                     scheduleInputMode,
                     scheduleDefaultInput: scheduleInputMode === 'text' ? args.defaultInput : '',
-                    ...(serializedForm ? { scheduleFormDefaults: serializedForm } : {})
+                    ...(serializedForm ? { scheduleFormDefaults: serializedForm } : {}),
+                    // A form schedule can only be enabled when the Start node declares its fields.
+                    // When the flow declares none, declare one per key of the defaults.
+                    ...(serializedForm && !hasFormFields ? { scheduleFormInputTypes: formFieldsFromDefaults(serializedForm) } : {})
                 }
                 flow.flowData = JSON.stringify(graph)
                 const savedFlow = await flowRepo.save(flow)
@@ -511,7 +529,7 @@ export function registerIdeaFlowUnifiedTools(mcpServer: McpServer, req: Request)
                         ...serialized,
                         schedule: serialized,
                         warning:
-                            'The schedule was saved but left disabled: the Start node is not ready to run on a schedule (for form input, define its form fields in the editor first).'
+                            'The schedule was saved but left disabled: the Start node is not ready to run on a schedule (check the cron expression, any end date on the Start node, and that form or text input is not empty).'
                     })
                 }
                 return jsonText({ ...serialized, schedule: serialized })

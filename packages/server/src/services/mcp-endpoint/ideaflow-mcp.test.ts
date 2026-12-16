@@ -110,7 +110,7 @@ jest.mock('@modelcontextprotocol/sdk/server/streamableHttp.js', () => ({
 
 import { Request, Response } from 'express'
 import { isWhitelistedApiPath } from '../../utils/apiWhitelist'
-import ideaflowMcpService, { normalizeDiagramPayload, verifyUnifiedMcpToken } from './ideaflow-mcp'
+import ideaflowMcpService, { formFieldsFromDefaults, normalizeDiagramPayload, verifyUnifiedMcpToken } from './ideaflow-mcp'
 
 const SAMPLE_WHITELIST = ['/api/v1/ping', '/api/v1/mcp/', '/api/v1/prediction/']
 
@@ -226,7 +226,9 @@ describe('IdeaFlow 2.0 Unified MCP Server (D15)', () => {
             scheduleCronExpression: '0 9 * * *',
             scheduleTimezone: 'UTC',
             scheduleInputMode: 'form',
-            scheduleFormDefaults: '{"topic":"PRs"}'
+            scheduleFormDefaults: '{"topic":"PRs"}',
+            // The flow declared no form fields, so one is declared per default. Without it the schedule cannot be enabled.
+            scheduleFormInputTypes: [{ type: 'string', label: 'topic', name: 'topic' }]
         })
         expect(mockChatflowRepo.save).toHaveBeenCalledWith(scheduledFlow)
 
@@ -317,7 +319,32 @@ describe('IdeaFlow 2.0 Unified MCP Server (D15)', () => {
         expect(noStart.content[0].text).toMatch(/no Start node/)
         expect(mockChatflowRepo.save).not.toHaveBeenCalled()
 
+        // schedule_flow keeps form fields the flow already declares, and types new ones by their default.
+        expect(formFieldsFromDefaults('{"count":3,"dryRun":true,"team":"eng","tags":["a"]}')).toEqual([
+            { type: 'number', label: 'count', name: 'count' },
+            { type: 'boolean', label: 'dryRun', name: 'dryRun' },
+            { type: 'string', label: 'team', name: 'team' },
+            { type: 'string', label: 'tags', name: 'tags' }
+        ])
+        const declaredFields = [{ type: 'options', label: 'Team', name: 'team' }]
+        mockSyncAgentflowSchedule.mockClear()
+        mockChatflowRepo.findOne.mockResolvedValueOnce({
+            id: VALID_FLOW_ID,
+            type: 'AGENTFLOW',
+            workspaceId: VALID_WS_ID,
+            flowData: agentflowGraph({ startInputType: 'chatInput', scheduleFormInputTypes: declaredFields })
+        })
+        mockSyncAgentflowSchedule.mockResolvedValueOnce({
+            id: VALID_SCHED_ID,
+            targetId: VALID_FLOW_ID,
+            enabled: true,
+            workspaceId: VALID_WS_ID
+        })
+        await registeredTools.get('schedule_flow')!({ flowId: VALID_FLOW_ID, cronExpression: '0 9 * * *', defaultForm: { team: 'eng' } })
+        expect(startNodeOf(mockSyncAgentflowSchedule.mock.calls[0][0].flowData).data.inputs.scheduleFormInputTypes).toEqual(declaredFields)
+
         // schedule_flow says so when the schedule could not be enabled.
+        mockSyncAgentflowSchedule.mockClear()
         mockChatflowRepo.findOne.mockResolvedValueOnce({
             id: VALID_FLOW_ID,
             type: 'AGENTFLOW',
