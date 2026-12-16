@@ -18,7 +18,11 @@ const mockChatflowRepo = {
 const mockScheduleRepo = {
     find: jest.fn(),
     findOne: jest.fn(),
-    remove: jest.fn()
+    // TypeORM's remove() clears the primary key on the entity it was given.
+    remove: jest.fn(async (entity: any) => {
+        delete entity.id
+        return entity
+    })
 }
 
 const mockWorkspaceRepo = {
@@ -62,6 +66,17 @@ jest.mock('../schedule', () => ({
         createOrUpdateSchedule: (...args: any[]) => mockCreateOrUpdateSchedule(...args)
     }
 }))
+
+const mockSyncAgentflowSchedule = jest.fn()
+jest.mock('../schedule/agentflowScheduleSync', () => ({
+    __esModule: true,
+    findAgentflowStartNode: (graph: any) => (graph?.nodes || []).find((node: any) => node?.data?.name === 'startAgentflow'),
+    syncAgentflowSchedule: (...args: any[]) => mockSyncAgentflowSchedule(...args)
+}))
+
+const startNodeOf = (flowData: string) => JSON.parse(flowData).nodes.find((node: any) => node.data.name === 'startAgentflow')
+const agentflowGraph = (inputs: Record<string, unknown>) =>
+    JSON.stringify({ nodes: [{ id: 'start-1', data: { name: 'startAgentflow', inputs } }], edges: [] })
 
 const mockOnScheduleChanged = jest.fn().mockResolvedValue(undefined)
 jest.mock('../../schedule/ScheduleBeat', () => ({
@@ -179,8 +194,13 @@ describe('IdeaFlow 2.0 Unified MCP Server (D15)', () => {
         expect(chatflowSched.isError).toBe(true)
         expect(chatflowSched.content[0].text).toMatch(/Only AGENTFLOW/)
 
-        mockChatflowRepo.findOne.mockResolvedValueOnce({ id: VALID_FLOW_ID, type: 'AGENTFLOW', workspaceId: undefined })
-        mockCreateOrUpdateSchedule.mockResolvedValueOnce({
+        mockChatflowRepo.findOne.mockResolvedValueOnce({
+            id: VALID_FLOW_ID,
+            type: 'AGENTFLOW',
+            workspaceId: undefined,
+            flowData: agentflowGraph({ startInputType: 'chatInput' })
+        })
+        mockSyncAgentflowSchedule.mockResolvedValueOnce({
             id: VALID_SCHED_ID,
             targetId: VALID_FLOW_ID,
             cronExpression: '0 9 * * *',
@@ -196,10 +216,19 @@ describe('IdeaFlow 2.0 Unified MCP Server (D15)', () => {
         expect(goodSched.isError).toBeUndefined()
         const schedPayload = JSON.parse(goodSched.content[0].text)
         expect(schedPayload).toMatchObject({ id: VALID_SCHED_ID, flowId: VALID_FLOW_ID, workspaceId: VALID_WS_ID })
-        expect(mockCreateOrUpdateSchedule).toHaveBeenCalledWith(
-            expect.objectContaining({ workspaceId: VALID_WS_ID, defaultForm: '{"topic":"PRs"}' })
-        )
-        expect(mockOnScheduleChanged).toHaveBeenCalledWith(VALID_SCHED_ID, 'upsert')
+        // The schedule is written into the Start node, so a later save in the editor keeps it.
+        const [scheduledFlow, scheduledWorkspaceId, scheduleOptions] = mockSyncAgentflowSchedule.mock.calls[0]
+        expect(scheduledWorkspaceId).toBe(VALID_WS_ID)
+        expect(scheduleOptions).toEqual({ enabled: true })
+        expect(startNodeOf(scheduledFlow.flowData).data.inputs).toMatchObject({
+            startInputType: 'scheduleInput',
+            scheduleType: 'cronExpression',
+            scheduleCronExpression: '0 9 * * *',
+            scheduleTimezone: 'UTC',
+            scheduleInputMode: 'form',
+            scheduleFormDefaults: '{"topic":"PRs"}'
+        })
+        expect(mockChatflowRepo.save).toHaveBeenCalledWith(scheduledFlow)
 
         // 4. list_schedules validates flowId UUID and maps targetId -> flowId
         expect((await registeredTools.get('list_schedules')!({ flowId: 'not-a-uuid' })).isError).toBe(true)
@@ -211,9 +240,18 @@ describe('IdeaFlow 2.0 Unified MCP Server (D15)', () => {
 
         // 5. delete_schedule supports deleting by schedule id (Wave B1 wire contract) or flowId
         mockScheduleRepo.findOne.mockResolvedValueOnce({ id: VALID_SCHED_ID, targetId: VALID_FLOW_ID, workspaceId: VALID_WS_ID })
+        mockChatflowRepo.findOne.mockResolvedValueOnce({
+            id: VALID_FLOW_ID,
+            type: 'AGENTFLOW',
+            flowData: agentflowGraph({ startInputType: 'scheduleInput', scheduleCronExpression: '0 9 * * *' })
+        })
+        mockChatflowRepo.save.mockClear()
         const delById = JSON.parse((await registeredTools.get('delete_schedule')!({ id: VALID_SCHED_ID })).content[0].text)
         expect(delById).toEqual({ id: VALID_SCHED_ID, flowId: VALID_FLOW_ID, deleted: true })
+        // The id is read before remove() clears it, so the registered job is really unregistered.
         expect(mockOnScheduleChanged).toHaveBeenCalledWith(VALID_SCHED_ID, 'delete')
+        // The Start node leaves schedule input, or the next save in the editor would bring the schedule back.
+        expect(startNodeOf(mockChatflowRepo.save.mock.calls[0][0].flowData).data.inputs.startInputType).toBe('chatInput')
 
         // 6. edit_diagram validates diagram family and normalizes nodes/edges compatibly with @openideas/diagram
         expect(() => normalizeDiagramPayload({ family: 'unknown-family', nodes: [], edges: [] })).toThrow(/Unknown diagram family/)
@@ -227,5 +265,72 @@ describe('IdeaFlow 2.0 Unified MCP Server (D15)', () => {
             }
         })
         expect(JSON.parse(createdDiag.content[0].text)).toMatchObject({ name: 'System Map', created: true, workspaceId: VALID_WS_ID })
+    })
+
+    it('keeps flows runnable and schedules in step with the graph', async () => {
+        const req = { body: {} } as Request
+        const res: any = { status: jest.fn().mockReturnThis(), json: jest.fn().mockReturnThis(), on: jest.fn() }
+        await ideaflowMcpService.handleUnifiedMcpRequest('test-ideaflow-mcp-secret', req, res as Response)
+
+        // create_flow without flowData: the starter Start node has an input type, so the flow can run.
+        mockChatflowRepo.save.mockClear()
+        await registeredTools.get('create_flow')!({ name: 'Fresh flow', workspaceId: VALID_WS_ID })
+        expect(startNodeOf(mockChatflowRepo.save.mock.calls[0][0].flowData).data.inputs.startInputType).toBe('chatInput')
+
+        // edit_flow with a new graph on an agentflow syncs its schedule.
+        mockSyncAgentflowSchedule.mockClear()
+        mockChatflowRepo.findOne.mockResolvedValueOnce({
+            id: VALID_FLOW_ID,
+            type: 'AGENTFLOW',
+            workspaceId: VALID_WS_ID,
+            flowData: agentflowGraph({ startInputType: 'scheduleInput', scheduleCronExpression: '0 9 * * *' })
+        })
+        const newGraph = agentflowGraph({ startInputType: 'chatInput' })
+        const edited = await registeredTools.get('edit_flow')!({ id: VALID_FLOW_ID, flowData: newGraph })
+        expect(edited.isError).toBeUndefined()
+        expect(mockSyncAgentflowSchedule).toHaveBeenCalledTimes(1)
+        expect(mockSyncAgentflowSchedule.mock.calls[0][0]).toMatchObject({ id: VALID_FLOW_ID, flowData: newGraph })
+        expect(mockSyncAgentflowSchedule.mock.calls[0][1]).toBe(VALID_WS_ID)
+
+        // edit_flow that only renames leaves the schedule alone.
+        mockSyncAgentflowSchedule.mockClear()
+        mockChatflowRepo.findOne.mockResolvedValueOnce({
+            id: VALID_FLOW_ID,
+            type: 'AGENTFLOW',
+            workspaceId: VALID_WS_ID,
+            flowData: newGraph
+        })
+        await registeredTools.get('edit_flow')!({ id: VALID_FLOW_ID, name: 'Renamed' })
+        expect(mockSyncAgentflowSchedule).not.toHaveBeenCalled()
+
+        // schedule_flow on a flow with no Start node is refused and writes nothing.
+        mockValidateCronExpression.mockReturnValue({ valid: true })
+        mockChatflowRepo.save.mockClear()
+        mockChatflowRepo.findOne.mockResolvedValueOnce({
+            id: VALID_FLOW_ID,
+            type: 'AGENTFLOW',
+            workspaceId: VALID_WS_ID,
+            flowData: JSON.stringify({ nodes: [], edges: [] })
+        })
+        const noStart = await registeredTools.get('schedule_flow')!({ flowId: VALID_FLOW_ID, cronExpression: '0 9 * * *' })
+        expect(noStart.isError).toBe(true)
+        expect(noStart.content[0].text).toMatch(/no Start node/)
+        expect(mockChatflowRepo.save).not.toHaveBeenCalled()
+
+        // schedule_flow says so when the schedule could not be enabled.
+        mockChatflowRepo.findOne.mockResolvedValueOnce({
+            id: VALID_FLOW_ID,
+            type: 'AGENTFLOW',
+            workspaceId: VALID_WS_ID,
+            flowData: agentflowGraph({ startInputType: 'chatInput' })
+        })
+        mockSyncAgentflowSchedule.mockResolvedValueOnce({
+            id: VALID_SCHED_ID,
+            targetId: VALID_FLOW_ID,
+            enabled: false,
+            workspaceId: VALID_WS_ID
+        })
+        const disabled = await registeredTools.get('schedule_flow')!({ flowId: VALID_FLOW_ID, cronExpression: '0 9 * * *' })
+        expect(JSON.parse(disabled.content[0].text).warning).toMatch(/left disabled/)
     })
 })
