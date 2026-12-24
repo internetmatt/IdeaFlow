@@ -1,53 +1,180 @@
 .ideaflow-studio {
+    color-scheme: dark;
     display: flex;
     flex-direction: column;
     height: 100%;
     min-height: 0;
-    background: #f7f8f5;
-    color: #1c241e;
-    font-family: 'Segoe UI', sans-serif;
+    background: var(--theme-colors-background, #0f1117);
+    color: var(--theme-colors-text, #e8eaf0);
+    font-family: var(--typography-font-family-base, -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Helvetica Neue', sans-serif);
+    font-size: 13px;
+}
+
+.ideaflow-studio *,
+.ideaflow-studio *::before,
+.ideaflow-studio *::after {
+    box-sizing: border-box;
 }
 
 .ideaflow-toolbar,
 .ideaflow-side button,
-.ideaflow-toolbar button {
+.ideaflow-toolbar button,
+.ideaflow-toolbar select {
     font: inherit;
 }
 
 .ideaflow-toolbar {
     display: flex;
-    gap: 8px;
+    flex-wrap: wrap;
+    gap: 6px;
     align-items: center;
-    padding: 8px 12px;
-    border-bottom: 1px solid #d5ddd6;
-    background: #fff;
+    padding: 6px 10px;
+    min-height: 40px;
+    border-bottom: 1px solid var(--pj-term-bar-border, var(--theme-colors-border, #2a2d3e));
+    background: var(--pj-term-bar-bg, var(--theme-colors-surface, #1a1d2e));
+}
+
+.ideaflow-toolbar strong {
+    color: var(--theme-colors-text, #e8eaf0);
+    font-size: 12px;
+    font-weight: 600;
+    letter-spacing: 0.02em;
+    margin-right: 4px;
+    white-space: nowrap;
 }
 
 .ideaflow-toolbar button,
+.ideaflow-toolbar select,
 .ideaflow-side button {
-    border: 1px solid #c5d0c6;
-    background: #fff;
-    border-radius: 6px;
-    padding: 6px 10px;
+    appearance: none;
+    -webkit-appearance: none;
+    height: 28px;
+    border: 1px solid var(--theme-colors-border-strong, var(--theme-colors-border, #353a52));
+    background: var(--theme-colors-background-secondary, #12151f);
+    color: var(--theme-colors-text, #e8eaf0);
+    border-radius: calc(var(--border-radius-sm, 4) * 1px);
+    padding: 0 10px;
+    font-size: 12px;
+    line-height: 1;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 4px;
+    white-space: nowrap;
     cursor: pointer;
+    transition: background 150ms ease, border-color 150ms ease, color 150ms ease;
+}
+
+.ideaflow-toolbar select,
+.ideaflow-field select {
+    padding-right: 26px;
+    background-image: linear-gradient(45deg, transparent 50%, var(--theme-colors-text-secondary, #7b8096) 50%),
+        linear-gradient(135deg, var(--theme-colors-text-secondary, #7b8096) 50%, transparent 50%);
+    background-position: calc(100% - 12px) 50%, calc(100% - 8px) 50%;
+    background-size: 4px 4px, 4px 4px;
+    background-repeat: no-repeat;
+}
+
+.ideaflow-toolbar button:hover:not(:disabled),
+.ideaflow-toolbar select:hover:not(:disabled),
+.ideaflow-side button:hover:not(:disabled) {
+    background-color: var(--theme-colors-surface-raised, #20243a);
+    border-color: var(--theme-colors-primary, #6c63ff);
+}
+
+.ideaflow-toolbar button:focus-visible,
+.ideaflow-toolbar select:focus-visible,
+.ideaflow-side button:focus-visible,
+.ideaflow-field textarea:focus-visible,
+.ideaflow-field input:focus-visible,
+.ideaflow-field select:focus-visible {
+    outline: 2px solid var(--theme-colors-primary, #6c63ff);
+    outline-offset: 1px;
 }
 
 .ideaflow-toolbar button:disabled,
+.ideaflow-toolbar select:disabled,
 .ideaflow-side button:disabled {
-    opacity: 0.6;
+    opacity: 0.45;
     cursor: default;
+}
+
+.ideaflow-toolbar select option,
+.ideaflow-field select option {
+    background: var(--theme-colors-surface, #1a1d2e);
+    color: var(--theme-colors-text, #e8eaf0);
 }
 
 .ideaflow-body {
     display: grid;
-    grid-template-columns: 1fr 300px;
+    grid-template-columns: minmax(0, 1fr) 300px;
     flex: 1;
     min-height: 0;
+    min-width: 0;
 }
 
 .ideaflow-body .react-flow {
     min-height: 0;
-    background: #f7f8f5;
+    min-width: 0;
+    background: var(--theme-colors-background, #0f1117);
+    --xy-background-color: var(--theme-colors-background, #0f1117);
+    --xy-background-pattern-dots-color-default: var(--theme-colors-border-strong, #2a2d3e);
+    --xy-edge-stroke-default: var(--theme-colors-text-secondary, #7b8096);
+    --xy-edge-stroke-selected-default: var(--theme-colors-accent, #00c9a7);
+    --xy-connectionline-stroke-default: var(--theme-colors-primary, #6c63ff);
+    --xy-controls-button-background-color-default: var(--theme-colors-surface, #1a1d2e);
+    --xy-controls-button-background-color-hover-default: var(--theme-colors-surface-raised, #20243a);
+    --xy-controls-button-color-default: var(--theme-colors-text, #e8eaf0);
+    --xy-controls-button-color-hover-default: var(--theme-colors-accent, #00c9a7);
+    --xy-controls-button-border-color-default: var(--theme-colors-border, #2a2d3e);
+    --xy-minimap-background-color-default: var(--theme-colors-surface, #1a1d2e);
+    --xy-minimap-mask-background-color-default: color-mix(in srgb, var(--theme-colors-background, #0f1117) 72%, transparent);
+    --xy-minimap-node-background-color-default: var(--theme-colors-border-strong, #353a52);
+    --xy-handle-background-color-default: var(--theme-colors-accent, #00c9a7);
+    --xy-handle-border-color-default: var(--theme-colors-background, #0f1117);
+    --xy-attribution-background-color-default: transparent;
+}
+
+.ideaflow-body .react-flow__controls {
+    border: 1px solid var(--theme-colors-border, #2a2d3e);
+    border-radius: calc(var(--border-radius-sm, 4) * 1px);
+    overflow: hidden;
+    box-shadow: none;
+}
+
+.ideaflow-body .react-flow__controls-button {
+    background: var(--theme-colors-surface, #1a1d2e);
+    color: var(--theme-colors-text, #e8eaf0);
+    border-bottom: 1px solid var(--theme-colors-border, #2a2d3e);
+    fill: currentColor;
+}
+
+.ideaflow-body .react-flow__controls-button:hover {
+    background: var(--theme-colors-surface-raised, #20243a);
+    color: var(--theme-colors-accent, #00c9a7);
+}
+
+.ideaflow-body .react-flow__minimap {
+    background: var(--theme-colors-surface, #1a1d2e);
+    border: 1px solid var(--theme-colors-border, #2a2d3e);
+    border-radius: calc(var(--border-radius-sm, 4) * 1px);
+}
+
+.ideaflow-body .react-flow__edge-path {
+    stroke: var(--theme-colors-text-secondary, #7b8096);
+    stroke-width: 1.5;
+}
+
+.ideaflow-body .react-flow__edge.selected .react-flow__edge-path {
+    stroke: var(--theme-colors-accent, #00c9a7);
+}
+
+.ideaflow-body .react-flow__node {
+    padding: 0;
+    border: 0;
+    background: transparent;
+    box-shadow: none;
+    overflow: visible;
 }
 
 .ideaflow-side {
@@ -55,62 +182,158 @@
     flex-direction: column;
     gap: 10px;
     padding: 12px;
-    border-left: 1px solid #d5ddd6;
-    background: #fff;
-    overflow: auto;
+    min-width: 0;
+    border-left: 1px solid var(--theme-colors-border, #2a2d3e);
+    background: var(--theme-colors-surface, #1a1d2e);
+    overflow-x: hidden;
+    overflow-y: auto;
 }
 
 .ideaflow-field {
     display: flex;
     flex-direction: column;
     gap: 4px;
-    font-size: 13px;
+    min-width: 0;
+    font-size: 12px;
+    color: var(--theme-colors-text-secondary, #7b8096);
 }
 
 .ideaflow-field textarea,
 .ideaflow-field input,
 .ideaflow-field select {
+    appearance: none;
+    -webkit-appearance: none;
     font: inherit;
-    border: 1px solid #c5d0c6;
-    border-radius: 6px;
+    width: 100%;
+    min-width: 0;
+    border: 1px solid var(--theme-colors-border-strong, var(--theme-colors-border, #353a52));
+    background-color: var(--theme-colors-background-secondary, #12151f);
+    color: var(--theme-colors-text, #e8eaf0);
+    border-radius: calc(var(--border-radius-sm, 4) * 1px);
     padding: 6px 8px;
+}
+
+.ideaflow-field input,
+.ideaflow-field select {
+    height: 30px;
 }
 
 .ideaflow-field textarea {
     min-height: 140px;
     resize: vertical;
+    font-family: var(--typography-font-family-mono, 'SF Mono', Consolas, monospace);
+    font-size: 12px;
+    line-height: 1.45;
+}
+
+.ideaflow-field textarea:disabled,
+.ideaflow-field input:disabled,
+.ideaflow-field select:disabled {
+    opacity: 0.55;
+    color: var(--theme-colors-text-disabled, #565c72);
+    cursor: default;
+}
+
+.ideaflow-field ::placeholder {
+    color: var(--theme-colors-text-disabled, #565c72);
 }
 
 .ideaflow-error {
     margin: 0;
-    color: #8d2a2a;
-    font-size: 13px;
+    padding: 8px 10px;
+    max-width: 100%;
+    border: 1px solid color-mix(in srgb, var(--colors-danger-default, #e05c5c) 55%, transparent);
+    background: color-mix(in srgb, var(--colors-danger-default, #e05c5c) 12%, transparent);
+    color: var(--colors-danger-default, #f08080);
+    border-radius: calc(var(--border-radius-sm, 4) * 1px);
+    font-size: 12px;
+    line-height: 1.4;
     white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    word-break: break-word;
 }
 
 .ideaflow-note {
-    color: #1f6b4a;
-    font-size: 13px;
+    color: var(--theme-colors-accent, #00c9a7);
+    font-size: 12px;
 }
 
 .ideaflow-readonly {
     padding: 24px;
+    color: var(--theme-colors-text-secondary, #7b8096);
 }
 
 .ideaflow-node {
-    min-width: 120px;
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 2px;
+    width: 100%;
+    min-width: 140px;
+    max-width: 240px;
+    min-height: 44px;
+    height: auto;
     padding: 10px 14px;
-    border: 1.5px solid #1f6b4a;
-    background: #f4f7f2;
-    border-radius: 8px;
+    border: 1.5px solid var(--theme-colors-border-strong, #353a52);
+    background: var(--theme-colors-surface-raised, #20243a);
+    color: var(--theme-colors-text, #e8eaf0);
+    border-radius: calc(var(--border-radius-md, 8) * 1px);
     text-align: center;
+    line-height: 1.3;
+    overflow-wrap: anywhere;
+    word-break: break-word;
+}
+
+.ideaflow-node__label {
+    display: block;
+    max-width: 100%;
+    overflow-wrap: anywhere;
+    word-break: break-word;
+}
+
+.ideaflow-node .react-flow__handle {
+    width: 9px;
+    height: 9px;
+    background: var(--theme-colors-accent, #00c9a7);
+    border: 2px solid var(--theme-colors-background, #0f1117);
+}
+
+.ideaflow-node .react-flow__handle-top {
+    top: 0;
+    left: 50%;
+    transform: translate(-50%, -50%);
+}
+
+.ideaflow-node .react-flow__handle-bottom {
+    top: auto;
+    bottom: 0;
+    left: 50%;
+    transform: translate(-50%, 50%);
+}
+
+.ideaflow-node .react-flow__handle-left {
+    left: 0;
+    top: 50%;
+    transform: translate(-50%, -50%);
+}
+
+.ideaflow-node .react-flow__handle-right {
+    left: auto;
+    right: 0;
+    top: 50%;
+    transform: translate(50%, -50%);
 }
 
 .ideaflow-node-diamond {
     border-radius: 2px;
+    border-color: var(--theme-colors-primary, #6c63ff);
     transform: rotate(0deg);
 }
 
 .ideaflow-node.is-selected {
-    outline: 2px solid #1f6b4a;
+    border-color: var(--theme-colors-accent, #00c9a7);
+    outline: 2px solid color-mix(in srgb, var(--theme-colors-accent, #00c9a7) 45%, transparent);
+    outline-offset: 1px;
 }

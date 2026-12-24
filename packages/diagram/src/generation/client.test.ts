@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { emptyFlowchartDocument } from '../schema'
-import { assertGatewayBase, generateDiagram, listModels, resolveGatewayConfig } from './client'
+import { assertGatewayBase, formatGatewayError, formatGatewayNetworkError, generateDiagram, listModels, resolveGatewayConfig } from './client'
 
 const PROXY_BASE = '/api/v1/diagram-inference/diagram-1'
 
@@ -87,5 +87,24 @@ describe('inference gateway client', () => {
         expect(result.error).toMatch(/Could not parse flowchart DSL/)
         expect(result.document).toBe(previous)
         expect(result.document.nodes[0]?.position).toEqual({ x: 8, y: 9 })
+    })
+
+    it('formats 401 JSON responses and network failures into clean human-readable notices', async () => {
+        const authFetch = async () =>
+            new Response(JSON.stringify({ error: { message: 'Missing bearer token', type: 'invalid_request_error' } }), {
+                status: 401,
+                headers: { 'Content-Type': 'application/json' }
+            })
+        await expect(listModels({ baseUrl: PROXY_BASE }, authFetch)).rejects.toThrow(
+            'Inference gateway authentication failed (HTTP 401). Check the operator API key configured for this host. (Missing bearer token)'
+        )
+        const networkFetch = async () => {
+            throw new TypeError('Failed to fetch')
+        }
+        await expect(listModels({ baseUrl: PROXY_BASE }, networkFetch)).rejects.toThrow(
+            'Unable to reach the inference gateway. Ensure the gateway service is running and accessible.'
+        )
+        expect(formatGatewayError(401, '{"error":{"broken":')).not.toContain('{')
+        expect(formatGatewayNetworkError(new Error('connect ECONNREFUSED'))).toContain('Unable to reach the inference gateway')
     })
 })

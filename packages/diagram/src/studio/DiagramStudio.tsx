@@ -38,7 +38,7 @@ function DiagramNodeView({ data, selected }: NodeProps<FlowNode>) {
     return (
         <div className={`ideaflow-node ideaflow-node-${data.shape || 'rect'}${selected ? ' is-selected' : ''}`}>
             <Handle type='target' position={horizontal ? Position.Left : Position.Top} />
-            <span>{data.label}</span>
+            <span className='ideaflow-node__label'>{data.label}</span>
             <Handle type='source' position={horizontal ? Position.Right : Position.Bottom} />
         </div>
     )
@@ -339,6 +339,7 @@ export function DiagramStudio({
                         />
                     ) : canEdit ? (
                         <ReactFlow
+                            colorMode='dark'
                             nodes={flowNodes}
                             edges={edges}
                             nodeTypes={nodeTypes}
@@ -349,9 +350,13 @@ export function DiagramStudio({
                             defaultViewport={viewport.current}
                             proOptions={{ hideAttribution: true }}
                         >
-                            <Background />
+                            <Background color='var(--theme-colors-border-strong, #2a2d3e)' gap={18} size={1.2} />
                             <Controls />
-                            <MiniMap />
+                            <MiniMap
+                                bgColor='var(--theme-colors-surface, #1a1d2e)'
+                                nodeColor='var(--theme-colors-border-strong, #353a52)'
+                                maskColor='rgba(10, 10, 15, 0.72)'
+                            />
                         </ReactFlow>
                     ) : (
                         <div className='ideaflow-readonly'>
@@ -409,7 +414,11 @@ export function DiagramStudio({
                                 </button>
                             </>
                         ) : null}
-                        {error ? <p className='ideaflow-error'>{error}</p> : null}
+                        {error ? (
+                            <p className='ideaflow-error' role='alert'>
+                                {error}
+                            </p>
+                        ) : null}
                     </aside>
                 </div>
             </div>
