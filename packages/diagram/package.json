@@ -1,6 +1,6 @@
 {
     "name": "@openideas/diagram",
-    "version": "0.1.0",
+    "version": "0.1.1",
     "private": true,
     "type": "module",
     "description": "IdeaFlow diagram studio. Own bundle (React 19, XYFlow 12). The Flowise UI loads dist/diagram.js and does not import this package.",
