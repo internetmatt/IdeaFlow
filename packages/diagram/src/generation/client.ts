@@ -23,11 +23,16 @@ export function resolveGatewayConfig(overrides: GatewayConfig = {}): GatewayConf
 export async function listModels(config: GatewayConfig, fetchImpl: FetchLike = fetch): Promise<GatewayModel[]> {
     const resolved = resolveGatewayConfig(config)
     assertGatewayBase(resolved.baseUrl || DEFAULT_GATEWAY_BASE)
-    const response = await fetchImpl(endpoint(resolved.baseUrl || DEFAULT_GATEWAY_BASE, '/models'), {
-        method: 'GET',
-        credentials: 'include',
-        headers: { 'Content-Type': 'application/json', 'x-request-from': 'internal' }
-    })
+    let response: Response
+    try {
+        response = await fetchImpl(endpoint(resolved.baseUrl || DEFAULT_GATEWAY_BASE, '/models'), {
+            method: 'GET',
+            credentials: 'include',
+            headers: { 'Content-Type': 'application/json', 'x-request-from': 'internal' }
+        })
+    } catch (error) {
+        throw new Error(formatGatewayNetworkError(error))
+    }
     await assertOk(response)
     const body = (await response.json()) as { data?: Array<{ id?: string }> }
     return (body.data ?? []).flatMap((model) => (model.id ? [{ id: String(model.id) }] : []))
@@ -41,19 +46,24 @@ export async function completeChat(
     const resolved = resolveGatewayConfig(config)
     const base = resolved.baseUrl || DEFAULT_GATEWAY_BASE
     assertGatewayBase(base)
-    const response = await fetchImpl(endpoint(base, '/chat/completions'), {
-        method: 'POST',
-        credentials: 'include',
-        headers: { 'Content-Type': 'application/json', 'x-request-from': 'internal' },
-        body: JSON.stringify({
-            model: input.model,
-            temperature: 0,
-            messages: [
-                { role: 'system', content: SYSTEM_PROMPT },
-                { role: 'user', content: input.prompt }
-            ]
+    let response: Response
+    try {
+        response = await fetchImpl(endpoint(base, '/chat/completions'), {
+            method: 'POST',
+            credentials: 'include',
+            headers: { 'Content-Type': 'application/json', 'x-request-from': 'internal' },
+            body: JSON.stringify({
+                model: input.model,
+                temperature: 0,
+                messages: [
+                    { role: 'system', content: SYSTEM_PROMPT },
+                    { role: 'user', content: input.prompt }
+                ]
+            })
         })
-    })
+    } catch (error) {
+        throw new Error(formatGatewayNetworkError(error))
+    }
     await assertOk(response)
     const body = (await response.json()) as { choices?: Array<{ message?: { content?: string } }> }
     const content = body.choices?.[0]?.message?.content
@@ -106,8 +116,50 @@ function endpoint(base: string, path: string): string {
     return `${base.replace(/\/+$/, '')}${path}`
 }
 
+export function formatGatewayError(status: number, detail = ''): string {
+    const reason = extractErrorMessage(detail)
+    if (status === 401 || status === 403) {
+        return `Inference gateway authentication failed (HTTP ${status}). Check the operator API key configured for this host.${reason ? ` (${reason})` : ''}`
+    }
+    if (status === 404) {
+        return `Inference gateway endpoint not found (HTTP 404).${reason ? ` (${reason})` : ''}`
+    }
+    if (status >= 500) {
+        return `Inference gateway is unavailable (HTTP ${status}).${reason ? ` ${reason}` : ' Try again when the upstream model host is online.'}`
+    }
+    return `Inference gateway request failed (HTTP ${status}).${reason ? ` ${reason}` : ''}`
+}
+
+export function formatGatewayNetworkError(error: unknown): string {
+    const raw = error instanceof Error ? error.message : String(error)
+    if (/failed to fetch|networkerror|load failed|econnrefused|enotfound|fetch failed/i.test(raw)) {
+        return 'Unable to reach the inference gateway. Ensure the gateway service is running and accessible.'
+    }
+    return `Inference gateway connection failed: ${raw}`
+}
+
+function extractErrorMessage(detail: string): string {
+    const trimmed = detail.trim()
+    if (!trimmed) return ''
+    try {
+        const parsed = JSON.parse(trimmed) as { error?: { message?: unknown } | string; message?: unknown }
+        const msg =
+            typeof parsed?.error === 'string'
+                ? parsed.error
+                : typeof parsed?.error?.message === 'string'
+                ? parsed.error.message
+                : typeof parsed?.message === 'string'
+                ? parsed.message
+                : ''
+        return msg.trim().slice(0, 180)
+    } catch {
+        if (trimmed.startsWith('{') || trimmed.startsWith('[')) return ''
+        return trimmed.replace(/\s+/g, ' ').slice(0, 180)
+    }
+}
+
 async function assertOk(response: Response): Promise<void> {
     if (response.ok) return
     const detail = await response.text().catch(() => '')
-    throw new Error(`Gateway request failed (${response.status})${detail ? `: ${detail.slice(0, 180)}` : ''}`)
+    throw new Error(formatGatewayError(response.status, detail))
 }
