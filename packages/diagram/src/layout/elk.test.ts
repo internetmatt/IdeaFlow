@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { applyElkPositions, elkGraph, layoutWithElk } from './elk'
+import { applyElkPositions, elkGraph, layoutWithElk, nodeSize } from './elk'
 
 const nodes = [{ id: 'A', position: { x: 0, y: 0 }, data: { label: 'Start', shape: 'rect' }, type: 'flowchart' }]
 const workerUrl = '/diagram-studio/elk.worker.js'
@@ -113,5 +113,30 @@ describe('ELK worker', () => {
         const result = await layoutWithElk(nodes, [], 'TD', workerUrl)
         expect(result[0].position.x).toBeGreaterThan(0)
         expect(result[0].position.y).toBeGreaterThan(0)
+    })
+
+    it('caps width at 240px and expands height for wrapped labels', () => {
+        const shortNode = nodeSize(nodes[0])
+        expect(shortNode).toEqual({ width: 140, height: 48 })
+
+        const longNode = nodeSize({
+            id: 'Long',
+            position: { x: 0, y: 0 },
+            data: {
+                label: 'This is a much longer flowchart node label that wraps across multiple lines inside the capped width',
+                shape: 'rect'
+            },
+            type: 'flowchart'
+        })
+        expect(longNode.width).toBe(240)
+        expect(longNode.height).toBeGreaterThan(48)
+
+        const diamondNode = nodeSize({
+            id: 'Decide',
+            position: { x: 0, y: 0 },
+            data: { label: 'OK?', shape: 'diamond' },
+            type: 'flowchart'
+        })
+        expect(diamondNode.height).toBe(72)
     })
 })

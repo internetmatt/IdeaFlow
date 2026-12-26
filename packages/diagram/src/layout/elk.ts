@@ -17,11 +17,55 @@ const DIRECTION: Record<FlowDirection, string> = {
     RL: 'LEFT'
 }
 
+const MIN_NODE_WIDTH = 140
+const MAX_NODE_WIDTH = 240
+const HORIZONTAL_CHROME = 32
+const VERTICAL_CHROME = 24
+const CHAR_WIDTH = 8
+const LINE_HEIGHT = 17
+
+function wrappedLineCount(label: string, width: number): number {
+    const charsPerLine = Math.max(1, Math.floor((width - HORIZONTAL_CHROME) / CHAR_WIDTH))
+    let total = 0
+    for (const paragraph of label.split(/\r?\n/)) {
+        const words = paragraph.split(/\s+/).filter(Boolean)
+        if (words.length === 0) {
+            total += 1
+            continue
+        }
+        let lineLen = 0
+        let lines = 1
+        for (const word of words) {
+            if (word.length > charsPerLine) {
+                if (lineLen > 0) {
+                    lines += 1
+                    lineLen = 0
+                }
+                lines += Math.ceil(word.length / charsPerLine) - 1
+                lineLen = word.length % charsPerLine || charsPerLine
+            } else if (lineLen === 0) {
+                lineLen = word.length
+            } else if (lineLen + 1 + word.length <= charsPerLine) {
+                lineLen += 1 + word.length
+            } else {
+                lines += 1
+                lineLen = word.length
+            }
+        }
+        total += lines
+    }
+    return Math.max(1, total)
+}
+
 export function nodeSize(node: DiagramNode): { width: number; height: number } {
     const label = node.data?.label || node.id
+    const width = node.width ?? Math.min(MAX_NODE_WIDTH, Math.max(MIN_NODE_WIDTH, label.length * CHAR_WIDTH + HORIZONTAL_CHROME))
+    if (node.height !== undefined) return { width, height: node.height }
+    const lines = wrappedLineCount(label, width)
+    const minHeight = node.data?.shape === 'diamond' ? 72 : 48
     return {
-        width: node.width ?? Math.max(140, label.length * 8 + 32),
-        height: node.height ?? (node.data?.shape === 'diamond' ? 72 : 48)
+        width,
+        height: Math.max(minHeight, lines * LINE_HEIGHT + VERTICAL_CHROME)
     }
 }
 
