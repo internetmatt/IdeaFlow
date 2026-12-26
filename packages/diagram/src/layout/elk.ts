@@ -24,48 +24,53 @@ const VERTICAL_CHROME = 24
 const CHAR_WIDTH = 8
 const LINE_HEIGHT = 17
 
-function wrappedLineCount(label: string, width: number): number {
+export function wrapNodeLabel(label: string, width: number): string[] {
     const charsPerLine = Math.max(1, Math.floor((width - HORIZONTAL_CHROME) / CHAR_WIDTH))
-    let total = 0
+    const wrapped: string[] = []
     for (const paragraph of label.split(/\r?\n/)) {
         const words = paragraph.split(/\s+/).filter(Boolean)
         if (words.length === 0) {
-            total += 1
+            wrapped.push('')
             continue
         }
-        let lineLen = 0
-        let lines = 1
+        let current = ''
         for (const word of words) {
             if (word.length > charsPerLine) {
-                if (lineLen > 0) {
-                    lines += 1
-                    lineLen = 0
+                if (current) {
+                    wrapped.push(current)
+                    current = ''
                 }
-                lines += Math.ceil(word.length / charsPerLine) - 1
-                lineLen = word.length % charsPerLine || charsPerLine
-            } else if (lineLen === 0) {
-                lineLen = word.length
-            } else if (lineLen + 1 + word.length <= charsPerLine) {
-                lineLen += 1 + word.length
+                for (let i = 0; i < word.length; i += charsPerLine) {
+                    const chunk = word.slice(i, i + charsPerLine)
+                    if (chunk.length === charsPerLine && i + charsPerLine < word.length) {
+                        wrapped.push(chunk)
+                    } else {
+                        current = chunk
+                    }
+                }
+            } else if (!current) {
+                current = word
+            } else if (current.length + 1 + word.length <= charsPerLine) {
+                current += ` ${word}`
             } else {
-                lines += 1
-                lineLen = word.length
+                wrapped.push(current)
+                current = word
             }
         }
-        total += lines
+        if (current) wrapped.push(current)
     }
-    return Math.max(1, total)
+    return wrapped.length > 0 ? wrapped : ['']
 }
 
 export function nodeSize(node: DiagramNode): { width: number; height: number } {
     const label = node.data?.label || node.id
     const width = node.width ?? Math.min(MAX_NODE_WIDTH, Math.max(MIN_NODE_WIDTH, label.length * CHAR_WIDTH + HORIZONTAL_CHROME))
     if (node.height !== undefined) return { width, height: node.height }
-    const lines = wrappedLineCount(label, width)
+    const lines = wrapNodeLabel(label, width)
     const minHeight = node.data?.shape === 'diamond' ? 72 : 48
     return {
         width,
-        height: Math.max(minHeight, lines * LINE_HEIGHT + VERTICAL_CHROME)
+        height: Math.max(minHeight, lines.length * LINE_HEIGHT + VERTICAL_CHROME)
     }
 }
 

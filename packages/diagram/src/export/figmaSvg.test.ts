@@ -20,4 +20,27 @@ describe('Figma SVG layers', () => {
         expect(svg).toContain('data-name="node-B"')
         expect(svg).not.toContain('api.figma.com')
     })
+
+    it('wraps long node labels into tspans matching the 240px width cap and expanded height', () => {
+        const document = {
+            ...emptyFlowchartDocument(),
+            nodes: [
+                {
+                    id: 'Long',
+                    type: 'flowchart',
+                    position: { x: 40, y: 40 },
+                    data: {
+                        label: 'This is a much longer flowchart node label that wraps across multiple lines inside the capped width',
+                        shape: 'rect'
+                    }
+                }
+            ],
+            edges: []
+        }
+        const svg = exportFigmaSvg(document)
+        expect(svg).toContain('width="240"')
+        const heightMatch = /<g id="node-Long"[^>]*><rect [^>]*height="(\d+)"/.exec(svg)
+        expect(Number(heightMatch?.[1])).toBeGreaterThan(48)
+        expect((svg.match(/<tspan /g) ?? []).length).toBeGreaterThan(1)
+    })
 })

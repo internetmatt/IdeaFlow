@@ -1,10 +1,29 @@
+import { nodeSize, wrapNodeLabel } from '../layout/elk'
 import type { DiagramDocument, DiagramNode } from '../schema'
+
+const LABEL_LINE_HEIGHT = 17
+
+function renderNodeLabel(label: string, x: number, y: number, w: number, h: number): string {
+    const lines = wrapNodeLabel(label, w)
+    const cx = x + w / 2
+    if (lines.length <= 1) {
+        return `<text x="${cx}" y="${y + h / 2}" text-anchor="middle" dominant-baseline="middle" font-family="sans-serif" font-size="14">${escapeXml(
+            lines[0]
+        )}</text>`
+    }
+    const startY = y + h / 2 - ((lines.length - 1) * LABEL_LINE_HEIGHT) / 2
+    const spans = lines
+        .map((line, index) => `<tspan x="${cx}" y="${startY + index * LABEL_LINE_HEIGHT}">${escapeXml(line)}</tspan>`)
+        .join('')
+    return `<text x="${cx}" y="${startY}" text-anchor="middle" dominant-baseline="middle" font-family="sans-serif" font-size="14">${spans}</text>`
+}
 
 /** Editable SVG with named layers for Figma import. No Figma API. */
 export function exportFigmaSvg(document: DiagramDocument): string {
     const nodes = document.nodes
-    const widthOf = (node: DiagramNode) => node.width ?? Math.max(140, (node.data.label || node.id).length * 8 + 32)
-    const heightOf = (node: DiagramNode) => node.height ?? 48
+    const sizeOf = (node: DiagramNode) => nodeSize(node)
+    const widthOf = (node: DiagramNode) => sizeOf(node).width
+    const heightOf = (node: DiagramNode) => sizeOf(node).height
     const pad = 32
     let maxX = 320
     let maxY = 180
@@ -35,18 +54,19 @@ export function exportFigmaSvg(document: DiagramDocument): string {
 
     const nodeGroup = nodes
         .map((node) => {
-            const w = widthOf(node)
-            const h = heightOf(node)
+            const { width: w, height: h } = sizeOf(node)
             const x = node.position.x
             const y = node.position.y
             const layerName = `node-${node.id}`
             return `<g id="${escapeXml(layerName)}" data-name="${escapeXml(
                 layerName
-            )}"><rect x="${x}" y="${y}" width="${w}" height="${h}" rx="8" fill="#f4f7f2" stroke="#1f6b4a" stroke-width="1.5" /><text x="${
-                x + w / 2
-            }" y="${y + h / 2}" text-anchor="middle" dominant-baseline="middle" font-family="sans-serif" font-size="14">${escapeXml(
-                node.data.label || node.id
-            )}</text></g>`
+            )}"><rect x="${x}" y="${y}" width="${w}" height="${h}" rx="8" fill="#f4f7f2" stroke="#1f6b4a" stroke-width="1.5" />${renderNodeLabel(
+                node.data.label || node.id,
+                x,
+                y,
+                w,
+                h
+            )}</g>`
         })
         .join('')
 
