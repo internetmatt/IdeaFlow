@@ -78,7 +78,7 @@
 .ideaflow-toolbar button:hover:not(:disabled),
 .ideaflow-toolbar select:hover:not(:disabled),
 .ideaflow-side button:hover:not(:disabled) {
-    background-color: var(--theme-colors-surface-raised, #20243a);
+    background-color: var(--theme-colors-surface-raised, var(--theme-colors-surface, #20243a));
     border-color: var(--theme-colors-primary, #6c63ff);
 }
 
@@ -276,8 +276,8 @@
     min-height: 44px;
     height: auto;
     padding: 10px 14px;
-    border: 1.5px solid var(--theme-colors-border-strong, #353a52);
-    background: var(--theme-colors-surface-raised, #20243a);
+    border: 1.5px solid var(--theme-colors-border-strong, var(--theme-colors-border, #353a52));
+    background: var(--theme-colors-surface-raised, var(--theme-colors-surface, #20243a));
     color: var(--theme-colors-text, #e8eaf0);
     border-radius: calc(var(--border-radius-md, 8) * 1px);
     text-align: center;
